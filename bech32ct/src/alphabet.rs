@@ -55,6 +55,9 @@ fn lane(group: u64, index: u8) -> u8 {
 }
 
 /// Encode the low five bits of a word to a lowercase ASCII character.
+// Share the lookup across the six checksum symbols on AArch64. Inlining it
+// autovectorizes these calls into an FMOV that BINSEC 0.11.3 cannot lift.
+#[cfg_attr(target_arch = "aarch64", inline(never))]
 pub(crate) fn encode(word: u8) -> u8 {
     let [a, b, c, d] = ENCODE;
     lane(group(a, b, c, d, word), word)
@@ -62,11 +65,8 @@ pub(crate) fn encode(word: u8) -> u8 {
 
 /// Decode either letter case, returning 0x80 for invalid bytes.
 pub(crate) fn decode(byte: u8) -> u8 {
-    // Bytes below 0x20 and above 0x7f can alias valid characters after
-    // removing bit 5. Map those inputs to the unused slot zero.
-    let ascii = (byte >> 7) ^ 1;
-    let printable_class = ((byte >> 5) | (byte >> 6)) & 1;
-    let index = slot(byte) & 0u8.wrapping_sub(ascii & printable_class);
+    // Non-graphic bytes can alias valid slots after removing case. Map them to slot zero.
+    let index = slot(byte) & !crate::non_graphic_mask(byte);
     let [a, b, c, d, e, f, g, h] = DECODE;
     let digits = group(a, b, c, d, index);
     let letters = group(e, f, g, h, index);

@@ -64,6 +64,14 @@ fn letter_case_bit(byte: u8) -> u8 {
     u16::from(offset).wrapping_sub(26).to_be_bytes()[0] & 0x20
 }
 
+/// Return 0xff outside the graphic ASCII range `!` through `~`, and zero inside it.
+fn non_graphic_mask(byte: u8) -> u8 {
+    let offset = byte.wrapping_sub(b'!');
+    u16::from(b'~' - b'!')
+        .wrapping_sub(u16::from(offset))
+        .to_be_bytes()[0]
+}
+
 /// Encode a byte payload as lowercase ASCII, padding the last five-bit word with zeros.
 ///
 /// # Errors
@@ -106,7 +114,7 @@ pub fn encode_words<'o>(
     let mut case = Case::default();
     let mut state = 1;
     for (&byte, dest) in hrp.iter().zip(prefix) {
-        invalid |= u8::from(!byte.is_ascii_graphic());
+        invalid |= non_graphic_mask(byte);
         *dest = case.fold(byte);
         state = checksum::step(state, *dest >> 5);
     }
@@ -192,7 +200,7 @@ fn decode_inner<'o>(
     let mut case = Case::default();
     let mut state = 1;
     for (&byte, &expected) in hrp.iter().zip(expected_hrp) {
-        invalid |= u8::from(!byte.is_ascii_graphic());
+        invalid |= non_graphic_mask(byte);
         let lower = case.fold(byte);
         invalid |= lower ^ (expected | letter_case_bit(expected));
         state = checksum::step(state, lower >> 5);
@@ -219,7 +227,8 @@ fn decode_inner<'o>(
     let modern = (state >> 1) & 1;
     let original = Variant::Bech32 as u32;
     let delta = original ^ Variant::Bech32m as u32;
-    let expected = original ^ (delta & 0u32.wrapping_sub(modern));
+    // The candidate bit is still secret on a checksum or syntax error.
+    let expected = original ^ (delta & core::hint::black_box(modern).wrapping_neg());
     if (state ^ expected) | u32::from(invalid) != 0 {
         return Err(Error);
     }

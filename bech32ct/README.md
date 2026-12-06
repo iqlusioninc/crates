@@ -50,5 +50,20 @@ equal-length inputs. It exercises all four APIs and checks that a deliberately
 input-indexed load produces different traces. Functional tests, including the
 generic vectors from both BIPs, run with `cargo test --release -p bech32ct`.
 
+CI runs [`cargo checkct`] on optimized Thumb-1, Thumb-2, RV32IMAC, AArch64 and
+x86-64 binaries. The drivers check all four APIs for secret-dependent branches,
+memory addresses and division operands at selected public lengths, including a
+32-byte payload. Valid decode cases derive the checksum from a secret payload
+and a public variant. Invalid cases keep the result at `Err` while varying the
+contents and position of the error. With BINSEC on your path, install the
+RustCrypto fork for AArch64 support and run the checks from the repository root.
+
+```sh
+cargo install --locked --git https://github.com/RustCrypto/cargo-checkct \
+    --rev 9d24b5e2c27d7c14f436d1f381d0f56f991ac60d cargo-checkct
+cargo checkct run --dir bech32ct --timeout 120 --checks control-flow,memory-access,dividend,divisor
+```
+
 [Bech32 (BIP 173)]: https://bips.dev/173/
 [Bech32m (BIP 350)]: https://bips.dev/350/
+[`cargo checkct`]: https://github.com/RustCrypto/cargo-checkct
