@@ -7,8 +7,10 @@ const GENERATORS: [u32; 5] = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x
 pub(crate) fn step(state: u32, word: u8) -> u32 {
     let mut top = state >> 25;
     let mut next = ((state & 0x01ff_ffff) << 5) ^ u32::from(word);
+    // Hide the one-bit range from LLVM so it keeps the five masks as arithmetic.
+    let one = core::hint::black_box(1u32);
     for generator in GENERATORS {
-        next ^= generator & 0u32.wrapping_sub(top & 1);
+        next ^= generator & (top & one).wrapping_neg();
         top >>= 1;
     }
     next
