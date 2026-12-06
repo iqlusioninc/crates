@@ -1,6 +1,6 @@
 [package]
 name = "bech32ct"
-version = "0.0.0"
+version = "0.1.0"
 description = "Constant-time implementation of Bech32/Bech32m encoding"
 authors = ["Tony Arcieri <tony@iqlusion.io>"]
 license = "Apache-2.0 OR MIT"
