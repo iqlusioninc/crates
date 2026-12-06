@@ -30,11 +30,11 @@ impl KeyRing {
 /// Support for loading PKCS#8 private keys.
 pub trait LoadPkcs8 {
     /// Load a PKCS#8 key into the key ring.
-    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfo<'_>) -> Result<KeyHandle>;
+    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfoRef<'_>) -> Result<KeyHandle>;
 }
 
 impl LoadPkcs8 for KeyRing {
-    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfo<'_>) -> Result<KeyHandle> {
+    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfoRef<'_>) -> Result<KeyHandle> {
         #[allow(unused_variables)]
         let algorithm = Algorithm::try_from(private_key.algorithm)?;
 

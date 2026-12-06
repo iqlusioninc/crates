@@ -21,7 +21,7 @@ pub struct KeyRing {
 }
 
 impl LoadPkcs8 for KeyRing {
-    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfo<'_>) -> Result<KeyHandle> {
+    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfoRef<'_>) -> Result<KeyHandle> {
         match Algorithm::try_from(private_key.algorithm)? {
             #[cfg(feature = "nistp256")]
             Algorithm::EcdsaNistP256 => self.nistp256.load_pkcs8(private_key),
