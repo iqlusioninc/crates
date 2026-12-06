@@ -16,6 +16,7 @@ This repository contains the following crates:
 
 | Name              | Version                    | Build                      | Description                            |
 |-------------------|----------------------------|----------------------------|----------------------------------------|
+| [bech32ct]        | Unreleased                 | ![][bech32ct-build]        | Constant-time Bech32 and Bech32m       |
 | [bip32]           | ![][bip32-crate]           | ![][bip32-build]           | Hierarchical key derivation            |
 | [canonical‑path]  | ![][canonical-path-crate]  | ![][canonical-path-build]  | Canonical filesystem path support      |
 | [hkd32]           | ![][hkd32-crate]           | ![][hkd32-build]           | HMAC-based Hierarchical Key Derivation |
@@ -60,6 +61,7 @@ without any additional terms or conditions.
 
 [//]: # (crates)
 
+[bech32ct]: https://github.com/iqlusioninc/crates/tree/main/bech32ct
 [bip32]: https://github.com/iqlusioninc/crates/tree/main/bip32
 [bip32-crate]: https://img.shields.io/crates/v/bip32.svg
 [canonical‑path]: https://github.com/iqlusioninc/crates/tree/main/canonical-path
@@ -77,6 +79,7 @@ without any additional terms or conditions.
 
 [//]: # (build)
 
+[bech32ct-build]: https://github.com/iqlusioninc/crates/actions/workflows/bech32ct.yml/badge.svg
 [bip32-build]: https://github.com/iqlusioninc/crates/actions/workflows/bip32.yml/badge.svg
 [canonical-path-build]: https://github.com/iqlusioninc/crates/actions/workflows/canonical-path.yml/badge.svg
 [hkd32-build]: https://github.com/iqlusioninc/crates/actions/workflows/hkd32.yml/badge.svg
