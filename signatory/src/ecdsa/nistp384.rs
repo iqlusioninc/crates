@@ -2,13 +2,9 @@
 
 pub use p384::ecdsa::{Signature, VerifyingKey};
 
-use crate::{
-    Error, KeyHandle, Map, Result,
-    key::{ring::LoadPkcs8, store::GeneratePkcs8},
-};
+use crate::{Error, KeyHandle, LoadPkcs8, Map, Result};
 use alloc::boxed::Box;
 use core::fmt;
-use pkcs8::EncodePrivateKey;
 use signature::Signer;
 
 /// ECDSA/P-384 key ring.
@@ -36,7 +32,7 @@ impl KeyRing {
 }
 
 impl LoadPkcs8 for KeyRing {
-    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfo<'_>) -> Result<KeyHandle> {
+    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfoRef<'_>) -> Result<KeyHandle> {
         let signing_key = SigningKey::try_from(private_key)?;
         let verifying_key = signing_key.verifying_key();
 
@@ -74,10 +70,10 @@ impl SigningKey {
     }
 }
 
-impl TryFrom<pkcs8::PrivateKeyInfo<'_>> for SigningKey {
+impl TryFrom<pkcs8::PrivateKeyInfoRef<'_>> for SigningKey {
     type Error = pkcs8::Error;
 
-    fn try_from(private_key_info: pkcs8::PrivateKeyInfo<'_>) -> pkcs8::Result<Self> {
+    fn try_from(private_key_info: pkcs8::PrivateKeyInfoRef<'_>) -> pkcs8::Result<Self> {
         p384::ecdsa::SigningKey::try_from(private_key_info).map(|key| Self::new(Box::new(key)))
     }
 }
@@ -91,10 +87,14 @@ impl TryFrom<&[u8]> for SigningKey {
 }
 
 #[cfg(feature = "std")]
-impl GeneratePkcs8 for SigningKey {
+impl crate::GeneratePkcs8 for SigningKey {
     /// Randomly generate a new PKCS#8 private key.
     fn generate_pkcs8() -> pkcs8::SecretDocument {
-        p384::SecretKey::random(&mut rand_core::OsRng)
+        use p384::elliptic_curve::Generate;
+        use pkcs8::EncodePrivateKey;
+
+        p384::SecretKey::try_generate_from_rng(&mut getrandom::SysRng)
+            .expect("OS randomness unavailable")
             .to_pkcs8_der()
             .expect("DER error")
     }
