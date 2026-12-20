@@ -141,7 +141,8 @@ impl Bech32 {
         result.push_str(hrp.as_ref());
         result.push(self.separator);
 
-        let checksum = Checksum::new(hrp.as_ref().as_bytes(), &base32_data);
+        let hrp_lower = hrp.as_ref().to_lowercase();
+        let checksum = Checksum::new(hrp_lower.as_bytes(), &base32_data);
         for byte in base32_data.iter().chain(checksum.as_ref().iter()) {
             let c = self
                 .charset
@@ -196,7 +197,7 @@ impl Bech32 {
             }
         }
 
-        let encoded_data = &encoded_str[(pos + 1)..];
+        let encoded_data = &encoded_str[(pos + self.separator.len_utf8())..];
 
         if encoded_data.len() < CHECKSUM_SIZE {
             return Err(Error::LengthInvalid);
@@ -383,6 +384,23 @@ mod tests {
         assert_eq!(
             Bech32::upper_case().decode("A1G7SGD8"),
             Err(Error::ChecksumInvalid)
+        );
+    }
+
+    #[test]
+    fn encode_upper_round_trip() {
+        let encoded = encode_upper("A", []);
+        assert_eq!(encoded, "A12UEL5L");
+        assert_eq!(decode_upper(&encoded), Ok((String::from("a"), Vec::new())));
+    }
+
+    #[test]
+    fn multibyte_separator_round_trip() {
+        let bech32 = Bech32::new(DEFAULT_CHARSET, '§');
+        let encoded = bech32.encode("a", b"hello");
+        assert_eq!(
+            bech32.decode(&encoded),
+            Ok((String::from("a"), b"hello".to_vec()))
         );
     }
 
