@@ -1,7 +1,11 @@
 //! Trait for deriving child keys on a given type.
 
 use crate::{ChainCode, ChildNumber, Error, HmacSha512, KEY_SIZE, PublicKey, Result};
-use hmac::{KeyInit, Mac};
+use hmac::{
+    KeyInit, Mac,
+    digest::{CtOutput, consts::U32},
+};
+use zeroize::Zeroizing;
 
 #[cfg(feature = "secp256k1")]
 use crate::XPrv;
@@ -20,7 +24,7 @@ pub trait PrivateKey: Sized {
     /// Serialize this key as bytes.
     fn to_bytes(&self) -> PrivateKeyBytes;
 
-    /// Derive a child key from a parent key and the a provided tweak value,
+    /// Derive a child key from a parent key and a provided tweak value,
     /// i.e. where `other` is referred to as "I sub L" in BIP32 and sourced
     /// from the left half of the HMAC-SHA-512 output.
     fn derive_child(&self, other: PrivateKeyBytes) -> Result<Self>;
@@ -28,41 +32,68 @@ pub trait PrivateKey: Sized {
     /// Get the [`Self::PublicKey`] that corresponds to this private key.
     fn public_key(&self) -> Self::PublicKey;
 
-    /// Derive a tweak value that can be used to generate the child key (see [`derive_child`]).
+    /// Derive the tweak for [`Self::derive_child`] and the child's chain code.
     ///
-    /// The `chain_code` is either a newly initialized one,
-    /// or one obtained from the previous invocation of `derive_tweak()`
-    /// (for a multi-level derivation).
-    ///
-    /// **Warning:** make sure that if you are creating a new `chain_code`, you are doing so
-    /// in a cryptographically safe way.
-    /// Normally this would be done according to BIP-39 (within [`ExtendedPrivateKey::new`]).
+    /// Supply the chain code associated with this key. At the root this
+    /// comes from [`crate::ExtendedPrivateKey::new`]. For subsequent levels
+    /// use the chain code returned by the previous derivation.
     fn derive_tweak(
         &self,
         chain_code: &ChainCode,
         child_number: ChildNumber,
     ) -> Result<(PrivateKeyBytes, ChainCode)> {
-        let mut hmac = HmacSha512::new_from_slice(chain_code).map_err(|_| Error::Crypto)?;
-
-        if child_number.is_hardened() {
-            hmac.update(&[0]);
-            hmac.update(&self.to_bytes());
+        let output = if child_number.is_hardened() {
+            Derivation::hardened(&Zeroizing::new(self.to_bytes()), chain_code, child_number)?
         } else {
+            let mut hmac = HmacSha512::new_from_slice(chain_code)?;
             hmac.update(&self.public_key().to_bytes());
+            hmac.update(&child_number.to_bytes());
+            Derivation(hmac.finalize())
+        };
+
+        // The backend checks the tweak against its group order in derive_child.
+        let (tweak, chain_code) = output.split();
+        Ok((*tweak, *chain_code))
+    }
+}
+
+/// Both private derivation APIs split the same 64-byte HMAC output `I`.
+/// With the `hardened` feature, `CtOutput` wipes both halves on drop.
+pub(crate) struct Derivation(CtOutput<HmacSha512>);
+
+impl Derivation {
+    /// BIP32 master key generation uses the same label for every seed source.
+    pub(crate) fn master(seed: &[u8]) -> Result<Self> {
+        if !matches!(seed.len(), 16 | 32 | 64) {
+            return Err(Error::SeedLength);
         }
 
+        let mut hmac = HmacSha512::new_from_slice(b"Bitcoin seed")?;
+        hmac.update(seed);
+        Ok(Self(hmac.finalize()))
+    }
+
+    /// Compute I for the hardened branch of BIP32 CKDpriv.
+    pub(crate) fn hardened(
+        parent: &PrivateKeyBytes,
+        chain_code: &ChainCode,
+        child_number: ChildNumber,
+    ) -> Result<Self> {
+        debug_assert!(child_number.is_hardened());
+
+        // The zero prefix distinguishes a private key from a compressed
+        // public key. Both the scalar and child number are big-endian.
+        let mut hmac = HmacSha512::new_from_slice(chain_code)?;
+        hmac.update(&[0]);
+        hmac.update(parent);
         hmac.update(&child_number.to_bytes());
+        Ok(Self(hmac.finalize()))
+    }
 
-        let result = hmac.finalize().into_bytes();
-        let (tweak_bytes, chain_code_bytes) = result.split_at(KEY_SIZE);
-
-        // Note that at this point we are only asserting that `tweak_bytes` have the expected size.
-        // Checking if it actually fits the curve scalar happens in `derive_child()`.
-        let tweak = tweak_bytes.try_into()?;
-
-        let chain_code = chain_code_bytes.try_into()?;
-
-        Ok((tweak, chain_code))
+    /// `I_L` is the master secret or child tweak. `I_R` is the new chain code.
+    pub(crate) fn split(&self) -> (&PrivateKeyBytes, &ChainCode) {
+        let (left, right) = self.0.as_bytes().split_ref::<U32>();
+        (left.into(), right.into())
     }
 }
 
