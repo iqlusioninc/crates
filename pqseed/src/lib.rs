@@ -18,7 +18,7 @@ pub use ml_dsa;
 #[cfg(feature = "slh-dsa")]
 pub use slh_dsa;
 
-use bip32::{ChildNumber, XPrv};
+use bip32::HardenedKey;
 use core::fmt;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::Sha512;
@@ -397,15 +397,10 @@ impl KeyDeriver {
     /// BIP85: HMAC-SHA512 keyed with `bip-entropy-from-k` over the private key
     /// at a fully hardened path.
     fn bip85_entropy(&self, path: &[u32]) -> Result<Zeroizing<[u8; 64]>> {
-        let mut node = XPrv::new(&*self.seed)?;
-        for &index in path {
-            node = node.derive_child(ChildNumber::new(index, true)?)?;
-        }
-
-        let private_key = Zeroizing::new(node.to_bytes());
+        let private_key = HardenedKey::derive_from_path(&*self.seed, path)?;
         let mut mac = Hmac::<Sha512>::new_from_slice(b"bip-entropy-from-k")
             .expect("HMAC accepts this fixed key length");
-        mac.update(&*private_key);
+        mac.update(private_key.as_bytes());
         let mut digest = mac.finalize().into_bytes();
         let mut entropy = Zeroizing::new([0u8; 64]);
         entropy.copy_from_slice(&digest);
