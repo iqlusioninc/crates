@@ -59,3 +59,13 @@ the PR from, including the `@` symbol (e.g. `@defunkt`), and also replacing
 If you have concerns about including your legal name in this file but would
 still like to contribute, please [contact us] and we can discuss other potential
 arrangements.
+
+## Publishing a crate
+
+Merge the release into `main`, then push a new `<crate>/v<version>` tag at
+that commit. The version must match the crate's manifest exactly, including
+any prerelease suffix. Publish new versions of workspace dependencies first.
+
+The [publish workflow](.github/workflows/publish.yml) tests the tagged crate
+and runs `cargo publish --dry-run`. Only after both succeed does a separate
+job request a short-lived crates.io token and publish that crate.

@@ -1,0 +1,85 @@
+name: Publish to crates.io
+
+on:
+  push:
+    tags:
+      - 'bech32ct/v*'
+      - 'bip32/v*'
+      - 'canonical-path/v*'
+      - 'hkd32/v*'
+      - 'iqhttp/v*'
+      - 'secrecy/v*'
+      - 'signatory/v*'
+      - 'subtle-encoding/v*'
+
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.event.created && github.repository == 'iqlusioninc/crates'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      package: ${{ steps.tag.outputs.package }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that the release commit is on main
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+
+      - name: Match the tag to a workspace package and its exact version
+        id: tag
+        shell: bash
+        run: |
+          package=$(cargo metadata --no-deps --locked --format-version 1 |
+            jq -er --arg tag "$GITHUB_REF_NAME" '
+              first(.packages[] | select("\(.name)/v\(.version)" == $tag) | .name)
+                // error("no workspace package matches tag \($tag)")
+            ')
+          echo "package=$package" >> "$GITHUB_OUTPUT"
+
+      - name: Test and verify the tagged package
+        env:
+          PACKAGE: ${{ steps.tag.outputs.package }}
+        run: |
+          cargo test --locked --all-features -p "$PACKAGE"
+          cargo publish --dry-run --locked --registry crates-io -p "$PACKAGE"
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: publish
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
+      - name: Authenticate with crates.io
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      # The verify job already built the package from this commit. Skip the
+      # build here so build scripts never run with publishing credentials.
+      - name: Publish the tagged package
+        env:
+          PACKAGE: ${{ needs.verify.outputs.package }}
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --no-verify --registry crates-io -p "$PACKAGE"
