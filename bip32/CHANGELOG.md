@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.6.1 (2026-12-21)
+### Added
+- `HardenedKey::derive_from_path` ([#1422])
+
+### Changed
+- Compare secret keys in ExtendedPrivateKey` with `ct_eq` ([#1408])
+
+[#1408]: https://github.com/iqlusioninc/crates/pull/1408
+[#1422]: https://github.com/iqlusioninc/crates/pull/1422
+
 ## 0.6.0 (2026-09-23)
 ### Added
 - `core::error::Error` support ([#1391])
