@@ -96,6 +96,10 @@ impl Encoding for Base64 {
         let mut err: isize = 0;
 
         while src_length > 4 {
+            // `decoded_len` only discounts trailing `=`, so a misplaced or excess `=`
+            // can leave `dst` too small for this group
+            ensure!(dst_offset + 3 <= dst.len(), EncodingInvalid);
+
             err |= decode_3bytes(
                 &src[src_offset..(src_offset + 4)],
                 &mut dst[dst_offset..(dst_offset + 3)],
@@ -119,14 +123,20 @@ impl Encoding for Base64 {
                 err = 1;
             }
 
-            src_length = i - 1;
+            // Only `=` padding may follow the first `=`
+            for &byte in &src[(src_offset + i)..(src_offset + src_length)] {
+                err |= isize::from(byte != b'=');
+            }
+
+            // `i < 2` is already an error, so nothing is copied out in that case
+            src_length = i.saturating_sub(1);
             err |= decode_3bytes(&tmp_in, &mut tmp_out);
             tmp_in.zeroize();
 
             dst[dst_offset..(dst_offset + src_length)].copy_from_slice(&tmp_out[..src_length]);
             tmp_out.zeroize();
 
-            dst_offset += i - 1;
+            dst_offset += src_length;
         }
 
         if err == 0 {
@@ -306,5 +316,29 @@ mod tests {
             encoder().decode(&b"QME/vQVMciqjwvIRc8Bp6kl9NSlrzCRl9vnQQQh716k=\n"[..]),
             Err(TrailingWhitespace)
         );
+    }
+
+    /// Stray or excess `=` padding must be rejected rather than panic
+    #[test]
+    fn invalid_padding() {
+        const INVALID: &[&[u8]] = &[
+            b"=",
+            b"==",
+            b"====",
+            b"AAAA=",
+            b"AAAA====",
+            b"AAA==",
+            b"AB=C",
+            b"A===",
+            b"AAAA=AAA",
+        ];
+
+        for encoded in INVALID {
+            assert_eq!(
+                encoder().decode(encoded),
+                Err(EncodingInvalid),
+                "{encoded:?}"
+            );
+        }
     }
 }
