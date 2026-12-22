@@ -21,12 +21,12 @@ pub(crate) fn to_words(bytes: &[u8], words: &mut [u8]) {
 /// Write exactly `floor(5 * words.len() / 8)` bytes from words in `0..32`.
 /// Return zero for canonical padding and a nonzero value for any padding error.
 #[allow(clippy::cast_possible_truncation)] // Higher bits have already been emitted.
-pub(crate) fn from_words(words: &[u8], bytes: &mut [u8]) -> u8 {
+pub(crate) fn from_words(words: impl Iterator<Item = u8>, bytes: &mut [u8]) -> u8 {
     let mut window = 0u16;
     let mut bits = 0;
     let mut written = 0;
 
-    for &word in words {
+    for word in words {
         window = (window << 5) | u16::from(word);
         bits += 5;
         if bits >= 8 {

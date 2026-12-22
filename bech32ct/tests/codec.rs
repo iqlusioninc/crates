@@ -1,6 +1,6 @@
 //! Generic checksum vectors from BIP 173 and BIP 350. See LICENSE-BIP for their license.
 
-use bech32ct::{Variant, decode, decode_words, encode, encode_words};
+use bech32ct::{Codec, Variant, decode, decode_words, encode, encode_words};
 
 const BECH32: &[&[u8]] = &[
     b"A12UEL5L",
@@ -136,7 +136,7 @@ fn hrp_case_folding_preserves_every_printable_nonletter() {
         } else {
             assert!(wire.is_err());
         }
-        for first in [b'a', b'A'] {
+        for first in *b"aA" {
             let mixed = (first.is_ascii_uppercase() && byte.is_ascii_lowercase())
                 || (first.is_ascii_lowercase() && byte.is_ascii_uppercase());
             assert_eq!(
@@ -241,5 +241,184 @@ fn byte_decoder_requires_canonical_padding() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn framing_is_explicit() {
+    for sep in [0, b' ', b'q', b'0', b'A', 127, 255] {
+        assert!(Codec::new(sep, 128).is_none());
+        assert!(Codec::unbounded(sep).is_none());
+    }
+    assert!(Codec::new(b':', 7).is_none());
+    let colon = Codec::new(b':', 8).unwrap();
+    let mut buf = [0; 8];
+    // BIP 350's first example with only the separator changed.
+    assert_eq!(
+        colon.encode(Variant::Bech32m, b"a", &[], &mut buf),
+        Ok(&b"a:lqfn3a"[..])
+    );
+    assert!(colon.decode(b"a", b"a1lqfn3a", &mut []).is_err());
+    assert!(decode(b"a", &buf, &mut []).is_err());
+
+    // CryptoURI 0.4 combination key. The HRP contains several separators.
+    let hrp = b"crypto:sec:key:hkdfsha256+aes256gcm";
+    let legacy = b"crypto:sec:key:hkdfsha256+aes256gcm:pv9skzctpv9skzctpv9skzctpv9skzctpv9skzctpv9skzctpv9sxm0sk0";
+    let codec = Codec::new(b':', 94).unwrap();
+    let mut out = [0; 32];
+    assert_eq!(
+        codec.decode(hrp, legacy, &mut out),
+        Ok((Variant::Bech32, &[11; 32][..]))
+    );
+    assert!(codec.decode(&[b'a'; 84], legacy, &mut out).is_err());
+    assert!(
+        codec
+            .encode(Variant::Bech32m, &[b'a'; 84], &[], &mut [0; 94])
+            .is_err()
+    );
+}
+
+#[test]
+fn extended_boundaries_and_padding() {
+    let hrp = b"crypto-sig-ed25519";
+    let codec = Codec::new(b'-', 128).unwrap();
+    let smaller = Codec::new(b'-', 127).unwrap();
+    let input = [0xa5; 64];
+    let mut buf = [0; 129];
+    for variant in VARIANTS {
+        assert!(smaller.encode(variant, hrp, &input, &mut buf).is_err());
+        assert!(codec.encode(variant, hrp, &input, &mut buf[..127]).is_err());
+        let wire = codec.encode(variant, hrp, &input, &mut buf).unwrap();
+        assert_eq!(wire.len(), 128);
+        let mut dst = [0; 64];
+        assert!(smaller.decode(hrp, wire, &mut dst).is_err());
+        assert!(codec.decode(hrp, wire, &mut dst[..63]).is_err());
+        assert_eq!(codec.decode(hrp, wire, &mut dst), Ok((variant, &input[..])));
+        let upper = wire.to_ascii_uppercase();
+        assert_eq!(
+            codec.decode(hrp, &upper, &mut dst),
+            Ok((variant, &input[..]))
+        );
+
+        // 103 words hold 515 bits. The last three are padding. Change one
+        // and recompute the checksum to test byte decoding independently.
+        let mut words = [0; 103];
+        codec.decode_words(hrp, wire, &mut words).unwrap();
+        words[102] |= 1;
+        let padded = codec.encode_words(variant, hrp, &words, &mut buf).unwrap();
+        assert!(codec.decode(hrp, padded, &mut dst).is_err());
+        assert!(codec.decode_words(hrp, padded, &mut words).is_ok());
+    }
+}
+
+#[test]
+fn long_strings_keep_standard_limits_separate() {
+    let mut buf = [0; 1024];
+    let extended = Codec::new(b'1', buf.len()).unwrap();
+    for len in [51, 52, 64, 256, 635] {
+        let bytes = vec![0x81; len];
+        let wire = extended
+            .encode(Variant::Bech32m, b"a", &bytes, &mut buf)
+            .unwrap();
+        assert_eq!(wire.len(), 8 + (8 * len).div_ceil(5));
+        let mut out = vec![0; len];
+        assert_eq!(decode(b"a", wire, &mut out).is_ok(), wire.len() <= 90);
+        assert_eq!(
+            extended.decode(b"a", wire, &mut out),
+            Ok((Variant::Bech32m, bytes.as_slice()))
+        );
+        let mut damaged = wire.to_vec();
+        let last = damaged.last_mut().unwrap();
+        *last = if *last == b'q' { b'p' } else { b'q' };
+        assert!(extended.decode(b"a", &damaged, &mut out).is_err());
+    }
+}
+
+#[test]
+fn unbounded_lengths() {
+    let codec = Codec::unbounded(b':').unwrap();
+    let hrp = [b'x'; 257];
+    let data: Vec<_> = (0..=255).cycle().take(8192).collect();
+    let word_count = (8 * data.len()).div_ceil(5);
+    let len = codec.encoded_len(hrp.len(), data.len()).unwrap();
+    assert_eq!(len, hrp.len() + 1 + word_count + 6);
+    let mut text = vec![0; len];
+    let mut dst = vec![0; data.len()];
+    let mut words = vec![0; word_count];
+    let bounded = Codec::new(b':', len).unwrap();
+    for variant in VARIANTS {
+        assert!(codec.encode(variant, b"", &data, &mut text).is_err());
+        assert!(bounded.encode(variant, &hrp, &data, &mut text).is_err());
+        assert!(
+            codec
+                .encode(variant, &hrp, &data, &mut text[..len - 1])
+                .is_err()
+        );
+        let wire = codec.encode(variant, &hrp, &data, &mut text).unwrap();
+        if variant == Variant::Bech32m {
+            // Independent known answer for the 257-byte HRP and 8192-byte input.
+            assert_eq!(&wire[len - 6..], b"96r448");
+        }
+        assert!(bounded.decode(&hrp, wire, &mut dst).is_err());
+        assert_eq!(codec.decode(&hrp, wire, &mut dst), Ok((variant, &data[..])));
+        assert_eq!(
+            codec.decode_variant(variant, &hrp, wire, &mut dst),
+            Ok(&data[..])
+        );
+        assert_eq!(
+            codec.decode_words(&hrp, wire, &mut words).unwrap().0,
+            variant
+        );
+        let mut second = vec![0; len];
+        assert_eq!(
+            codec.encode_words(variant, &hrp, &words, &mut second),
+            Ok(wire)
+        );
+    }
+}
+
+#[test]
+fn encoded_len_checks_slice_bounds() {
+    let codec = Codec::unbounded(b'1').unwrap();
+    assert_eq!(codec.encoded_len(0, 0), None);
+    assert_eq!(codec.encoded_len(1, 0), Some(8));
+    assert_eq!(Codec::STANDARD.encoded_len(1, 51), Some(90));
+    assert_eq!(Codec::STANDARD.encoded_len(1, 52), None);
+    assert_eq!(codec.encoded_len(1, 52), Some(92));
+    assert_eq!(codec.encoded_len(usize::MAX, 0), None);
+    assert_eq!(codec.encoded_len(1, usize::MAX), None);
+    assert_eq!(codec.encoded_len(isize::MAX as usize, 0), None);
+
+    // Each group gives five input bytes and eight output symbols. Pick
+    // enough groups to overflow a usize bit count while both slices fit.
+    let groups = usize::MAX / 40 + 1;
+    assert_eq!(codec.encoded_len(1, groups * 5), Some(groups * 8 + 8));
+}
+
+#[test]
+fn required_variant_checks_all_errors() {
+    let codec = Codec::STANDARD;
+    let mut text = [0; 90];
+    let mut dst = [0; 1];
+    for variant in VARIANTS {
+        let wire = codec.encode(variant, b"a", &[1], &mut text).unwrap();
+        for required in VARIANTS {
+            assert_eq!(
+                codec.decode_variant(required, b"a", wire, &mut dst).is_ok(),
+                required == variant
+            );
+        }
+        assert!(codec.decode_variant(variant, b"b", wire, &mut dst).is_err());
+
+        // Two words carry a byte and two bits of padding. The checksum
+        // here is valid for these words, but the low bits must be zero.
+        let padded = codec
+            .encode_words(variant, b"a", &[0, 1], &mut text)
+            .unwrap();
+        assert!(
+            codec
+                .decode_variant(variant, b"a", padded, &mut dst)
+                .is_err()
+        );
     }
 }
