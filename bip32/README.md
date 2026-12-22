@@ -17,10 +17,13 @@ C library-backed `secp256k1` crate.
 
 ## About
 
-BIP32 is an algorithm for generating a hierarchy of elliptic curve keys,
-a.k.a. "wallets", from a single seed value. A related algorithm also
-implemented by this crate, BIP39, provides a way to derive the seed value
-from a set of 24-words from a preset list, a.k.a. a "mnemonic".
+BIP32 derives a hierarchy of keys from a single seed. A BIP39 mnemonic
+is one way to generate that seed.
+
+For protocols such as BIP85 that need only the final private key, disable
+default features and enable `hardened`. Pass the seed and a slice of
+31-bit indices to `HardenedKey::derive_from_path`. It hardens every index
+and returns a 32-byte secret without allocating or computing public keys.
 
 ## Minimum Supported Rust Version
 

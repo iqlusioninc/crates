@@ -1,14 +1,14 @@
 //! Extended private keys
 
 use crate::{
-    ChildNumber, Depth, Error, ExtendedKey, ExtendedKeyAttrs, ExtendedPublicKey, HmacSha512,
-    KEY_SIZE, KeyFingerprint, Prefix, PrivateKey, PrivateKeyBytes, PublicKey, Result,
+    ChildNumber, Depth, Error, ExtendedKey, ExtendedKeyAttrs, ExtendedPublicKey, KEY_SIZE,
+    KeyFingerprint, Prefix, PrivateKey, PrivateKeyBytes, PublicKey, Result,
+    private_key::Derivation,
 };
 use core::{
     fmt::{self, Debug},
     str::FromStr,
 };
-use hmac::{KeyInit, Mac};
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::Zeroize;
 
@@ -19,20 +19,17 @@ use {
     zeroize::Zeroizing,
 };
 
-/// Derivation domain separator for BIP39 keys.
-const BIP39_DOMAIN_SEPARATOR: [u8; 12] = [
-    0x42, 0x69, 0x74, 0x63, 0x6f, 0x69, 0x6e, 0x20, 0x73, 0x65, 0x65, 0x64,
-];
-
 /// Extended private secp256k1 ECDSA signing key.
 #[cfg(feature = "secp256k1")]
 pub type XPrv = ExtendedPrivateKey<k256::ecdsa::SigningKey>;
 
 /// Extended private keys derived using BIP32.
 ///
-/// Generic around a [`PrivateKey`] type. When the `secp256k1` feature of this
-/// crate is enabled, the [`XPrv`] type provides a convenient alias for
-/// extended ECDSA/secp256k1 private keys.
+/// Generic over the [`PrivateKey`] backend.
+#[cfg_attr(
+    feature = "secp256k1",
+    doc = "Use [`XPrv`] for secp256k1 signing keys."
+)]
 #[derive(Clone)]
 pub struct ExtendedPrivateKey<K: PrivateKey> {
     /// Derived private key
@@ -65,21 +62,14 @@ where
     where
         S: AsRef<[u8]> + ?Sized,
     {
-        if ![16, 32, 64].contains(&seed.as_ref().len()) {
-            return Err(Error::SeedLength);
-        }
-
-        let mut hmac = HmacSha512::new_from_slice(&BIP39_DOMAIN_SEPARATOR)?;
-        hmac.update(seed.as_ref());
-
-        let result = hmac.finalize().into_bytes();
-        let (secret_key, chain_code) = result.split_at(KEY_SIZE);
-        let private_key = PrivateKey::from_bytes(secret_key.try_into()?)?;
+        let master = Derivation::master(seed.as_ref())?;
+        let (secret_key, chain_code) = master.split();
+        let private_key = PrivateKey::from_bytes(secret_key)?;
         let attrs = ExtendedKeyAttrs {
             depth: 0,
             parent_fingerprint: KeyFingerprint::default(),
             child_number: ChildNumber::default(),
-            chain_code: chain_code.try_into()?,
+            chain_code: *chain_code,
         };
 
         Ok(ExtendedPrivateKey { private_key, attrs })
@@ -92,15 +82,8 @@ where
             .private_key
             .derive_tweak(&self.attrs.chain_code, child_number)?;
 
-        // We should technically loop here if the tweak is zero or overflows
-        // the order of the underlying elliptic curve group, incrementing the
-        // index, however per "Child key derivation (CKD) functions":
-        // https://github.com/bitcoin/bips/blob/master/bip-0032.mediawiki#child-key-derivation-ckd-functions
-        //
-        // > "Note: this has probability lower than 1 in 2^127."
-        //
-        // ...so instead, we simply return an error if this were ever to happen,
-        // as the chances of it happening are vanishingly small.
+        // BIP32 suggests advancing the index for an invalid child. Propagate
+        // the backend error so the caller decides whether to change paths.
         let private_key = self.private_key.derive_child(tweak)?;
 
         let attrs = ExtendedKeyAttrs {

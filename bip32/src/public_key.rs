@@ -34,15 +34,11 @@ pub trait PublicKey: Sized {
         digest[..4].try_into().expect("digest truncated")
     }
 
-    /// Derive a tweak value that can be used to generate the child key (see [`derive_child`]).
+    /// Derive the tweak for [`Self::derive_child`] and the child's chain code.
     ///
-    /// The `chain_code` is either a newly initialized one,
-    /// or one obtained from the previous invocation of `derive_tweak()`
-    /// (for a multi-level derivation).
-    ///
-    /// **Warning:** make sure that if you are creating a new `chain_code`, you are doing so
-    /// in a cryptographically safe way.
-    /// Normally this would be done according to BIP-39 (within [`ExtendedPrivateKey::new`]).
+    /// Use the chain code associated with this extended public key.
+    /// For subsequent levels, use the chain code returned by the previous
+    /// derivation.
     ///
     /// **Note:** `child_number` cannot be a hardened one (will result in an error).
     fn derive_tweak(

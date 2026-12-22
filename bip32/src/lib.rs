@@ -15,10 +15,18 @@
 //! [`PublicKey`] traits. The following providers are built into this crate,
 //! under the following crate features:
 //!
-//! - `secp256k1` (enabled by default): support for the pure Rust [`k256`]
-//!   crate, with [`XPrv`] and [`XPub`] type aliases.
-//! - `secp256k1-ffi`: support for Bitcoin Core's [libsecp256k1 C library],
+//! - `secp256k1` (enabled by default) uses the pure Rust [`k256` crate](https://docs.rs/k256/).
+//! - `secp256k1-ffi` uses Bitcoin Core's [libsecp256k1 C library],
 //!   as wrapped by the [`secp256k1` Rust crate].
+//!
+#![cfg_attr(
+    feature = "secp256k1",
+    doc = "See [`XPrv`] and [`XPub`] for the `k256` aliases."
+)]
+#![cfg_attr(
+    feature = "hardened",
+    doc = "See [`HardenedKey`] for private derivation without either backend."
+)]
 //!
 //! NOTE: BIP43, BIP44, BIP49, BIP84 not yet properly supported
 //!
@@ -103,6 +111,9 @@ mod public_key;
 #[cfg(feature = "alloc")]
 mod derivation_path;
 
+#[cfg(feature = "hardened")]
+mod hardened;
+
 pub use crate::{
     child_number::ChildNumber,
     error::{Error, Result},
@@ -117,6 +128,9 @@ pub use crate::{
 
 #[cfg(feature = "alloc")]
 pub use crate::derivation_path::DerivationPath;
+
+#[cfg(feature = "hardened")]
+pub use crate::hardened::HardenedKey;
 
 #[cfg(feature = "secp256k1")]
 pub use {
