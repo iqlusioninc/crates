@@ -28,7 +28,7 @@ impl KeyRing {
 }
 
 impl LoadPkcs8 for KeyRing {
-    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfo<'_>) -> Result<KeyHandle> {
+    fn load_pkcs8(&mut self, private_key: pkcs8::PrivateKeyInfoRef<'_>) -> Result<KeyHandle> {
         let signing_key = SigningKey::try_from(private_key)?;
         let verifying_key = signing_key.verifying_key();
 

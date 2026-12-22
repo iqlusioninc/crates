@@ -56,7 +56,7 @@ impl TryFrom<pkcs8::AlgorithmIdentifierRef<'_>> for Algorithm {
     fn try_from(pkcs8_alg_id: pkcs8::AlgorithmIdentifierRef<'_>) -> Result<Self> {
         #[cfg(feature = "ecdsa")]
         if pkcs8_alg_id.oid == ecdsa::elliptic_curve::ALGORITHM_OID {
-            #[cfg(any(feature = "nistp256", feature = "secp256k1"))]
+            #[cfg(any(feature = "nistp256", feature = "nistp384", feature = "secp256k1"))]
             use pkcs8::AssociatedOid;
 
             #[cfg(feature = "nistp256")]

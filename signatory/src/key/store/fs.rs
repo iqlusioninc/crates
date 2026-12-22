@@ -72,15 +72,15 @@ impl FsKeyStore {
         } else if pem_data.starts_with(PRIVATE_KEY_BOUNDARY) {
             false
         } else {
-            return Err(pkcs8::Error::KeyMalformed.into());
+            return Err(Error::Pkcs8(pkcs8::KeyError::Invalid.into()));
         };
 
         let algorithm = if encrypted {
             None
         } else {
             let (label, der) = pkcs8::SecretDocument::from_pem(&pem_data)?;
-            pkcs8::PrivateKeyInfo::validate_pem_label(label)?;
-            der.decode_msg::<pkcs8::PrivateKeyInfo<'_>>()?
+            pkcs8::PrivateKeyInfoRef::validate_pem_label(label)?;
+            der.decode_msg::<pkcs8::PrivateKeyInfoRef<'_>>()?
                 .algorithm
                 .try_into()
                 .ok()
@@ -101,7 +101,7 @@ impl FsKeyStore {
     /// Load a PKCS#8 key from the keystore.
     pub fn load(&self, name: &KeyName) -> Result<pkcs8::SecretDocument> {
         let (label, doc) = pkcs8::SecretDocument::read_pem_file(self.key_path(name))?;
-        pkcs8::PrivateKeyInfo::validate_pem_label(&label)?;
+        pkcs8::PrivateKeyInfoRef::validate_pem_label(&label)?;
         Ok(doc)
     }
 
@@ -109,7 +109,7 @@ impl FsKeyStore {
     pub fn store(&self, name: &KeyName, der: &pkcs8::SecretDocument) -> Result<()> {
         der.write_pem_file(
             self.key_path(name),
-            pkcs8::PrivateKeyInfo::PEM_LABEL,
+            pkcs8::PrivateKeyInfoRef::PEM_LABEL,
             Default::default(),
         )?;
         Ok(())

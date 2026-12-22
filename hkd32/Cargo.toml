@@ -16,7 +16,7 @@ readme     = "README.md"
 categories = ["cryptography", "no-std"]
 keywords   = ["crypto", "bip32", "bip39", "derivation", "mnemonic"]
 edition     = "2024"
-rust-version = "1.85"
+rust-version = "1.87"
 
 [dependencies]
 hmac = { version = "0.13", default-features = false }

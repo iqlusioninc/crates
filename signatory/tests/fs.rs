@@ -1,6 +1,6 @@
 //! Filesystem keystore integration test
 
-#![cfg(feature = "secp256k1")]
+#![cfg(all(feature = "std", feature = "secp256k1"))]
 
 use signatory::{
     FsKeyStore, GeneratePkcs8, KeyName, KeyRing,
