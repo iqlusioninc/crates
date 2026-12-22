@@ -176,8 +176,8 @@ Each can be enabled independently:
 
 - `bip39`: mnemonic parsing and Unicode NFKD normalization (requires `alloc`).
 - `ml-dsa`: RustCrypto ML-DSA-44, ML-DSA-65, and ML-DSA-87 key generation.
-- `slh-dsa`: RustCrypto key generation for all SLH-DSA parameter sets. Uses a
-  pinned prerelease and its low-level deterministic key-generation API.
+- `slh-dsa`: RustCrypto key generation for all SLH-DSA parameter sets. Uses its
+  low-level deterministic key-generation API.
 
 Without default features, `KeyDeriver::from_seed` accepts an already expanded
 64-byte BIP39 seed. `ml_dsa44_seed` and all scoped `*_seed_for` methods remain
@@ -216,7 +216,7 @@ log them. `KeyDeriver` itself has a redacted `Debug` implementation.
 
 ## Minimum Supported Rust Version
 
-- Rust **1.85**
+- Rust **1.87**
 
 ## License
 
@@ -239,7 +239,7 @@ without any additional terms or conditions.
 [docs-link]: https://docs.rs/pqseed/
 [license-image]: https://img.shields.io/badge/license-Apache2.0/MIT-blue.svg
 [license-link]: https://github.com/iqlusioninc/crates/blob/main/LICENSE
-[rustc-image]: https://img.shields.io/badge/rustc-1.85+-blue.svg
+[rustc-image]: https://img.shields.io/badge/rustc-1.87+-blue.svg
 [build-image]: https://github.com/iqlusioninc/crates/actions/workflows/pqseed.yml/badge.svg
 [build-link]: https://github.com/iqlusioninc/crates/actions/workflows/pqseed.yml
 [LICENSE-APACHE]: https://github.com/iqlusioninc/crates/blob/main/pqseed/LICENSE-APACHE
