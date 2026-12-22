@@ -1,7 +1,7 @@
 //! Compare Valgrind Lackey traces for pairs of valid inputs, invalid inputs,
 //! and an intentionally data-dependent control. Run on x86-64 Linux with
 //! `cargo run --release -p bech32ct --example trace_check`.
-use bech32ct::{Variant, decode, decode_words, encode, encode_words};
+use bech32ct::{Codec, Variant};
 use core::{
     hint::black_box,
     sync::atomic::{AtomicU8, Ordering},
@@ -14,7 +14,15 @@ use std::{
 
 static START: AtomicU8 = AtomicU8::new(0);
 static END: AtomicU8 = AtomicU8::new(0);
-const LAYOUTS: [(usize, usize); 5] = [(1, 0), (3, 1), (3, 32), (33, 20), (79, 2)];
+const LAYOUTS: [(usize, usize); 7] = [
+    (1, 0),
+    (3, 1),
+    (3, 32),
+    (33, 20),
+    (79, 2),
+    (18, 64),
+    (84, 96),
+];
 
 /// Atomic loads mark the part of the machine-code trace to compare.
 #[inline(never)]
@@ -42,29 +50,55 @@ fn exercise(case: u8) {
     let invalid = case >= 2;
     for variant in [Variant::Bech32, Variant::Bech32m] {
         for (hrp_len, payload_len) in LAYOUTS {
-            let hrp = [if right { b'1' } else { b'h' }; 83];
+            let codec = match payload_len {
+                96 => Codec::unbounded(b':').unwrap(),
+                64 => Codec::new(b':', 128).unwrap(),
+                _ => Codec::STANDARD,
+            };
+            let hrp = [if right { b'1' } else { b'h' }; 84];
             let hrp = &hrp[..hrp_len];
-            let mut input = [if right { 29 } else { 0 }; 32];
+            let mut input = [if right { 29 } else { 0 }; 96];
             let input = &mut input[..payload_len];
-            let mut text = [0; 90];
-            let mut out = [0; 90];
-            let len = encode(variant, hrp, input, &mut text)
+            let mut text = [0; 256];
+            let mut out = [0; 256];
+
+            // For the fixed-variant decoder, give the left input a valid
+            // residue but a bad separator (outside the checksum). The right
+            // input has valid syntax but the other variant's residue.
+            let wire_variant = if invalid && right {
+                match variant {
+                    Variant::Bech32 => Variant::Bech32m,
+                    Variant::Bech32m => Variant::Bech32,
+                }
+            } else {
+                variant
+            };
+            let len = codec
+                .encode(wire_variant, hrp, input, &mut text)
                 .expect("valid test input")
                 .len();
-            let mut expected = [0; 83];
+            let mut expected = [0; 84];
             let expected = &mut expected[..hrp_len];
             expected.copy_from_slice(hrp);
+
+            if invalid && !right {
+                text[hrp_len] = 0xff;
+            }
+            record(|| codec.decode_variant(variant, hrp, &text[..len], &mut out));
+
+            // The auto-detecting decoder accepts both variants, so give it
+            // a syntax error in both inputs at different positions.
             if invalid {
                 text[if right { len - 1 } else { hrp_len }] = 0xff;
                 expected[if right { 0 } else { hrp_len - 1 }] = 0xff;
             }
-            record(|| encode(variant, expected, input, &mut out));
-            record(|| decode(hrp, &text[..len], &mut out));
-            record(|| decode_words(hrp, &text[..len], &mut out));
+            record(|| codec.encode(variant, expected, input, &mut out));
+            record(|| codec.decode(hrp, &text[..len], &mut out));
+            record(|| codec.decode_words(hrp, &text[..len], &mut out));
             if invalid && payload_len > 0 {
                 input[if right { 0 } else { payload_len - 1 }] = 0xff;
             }
-            record(|| encode_words(variant, expected, input, &mut out));
+            record(|| codec.encode_words(variant, expected, input, &mut out));
         }
     }
 }
@@ -108,7 +142,7 @@ fn trace(case: u8) -> Vec<u8> {
     }
     assert!(child.wait().expect("wait for Valgrind").success());
     assert!(!active);
-    assert_eq!(count, if case >= 4 { 1 } else { 2 * LAYOUTS.len() * 4 });
+    assert_eq!(count, if case >= 4 { 1 } else { 2 * LAYOUTS.len() * 5 });
     events
 }
 
